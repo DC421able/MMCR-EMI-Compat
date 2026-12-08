@@ -1,4 +1,4 @@
-# Offline build script for the MMCR x EMI compatibility patch.
+﻿# Offline build script for the MMCR x EMI compatibility patch.
 #
 # This machine cannot reach maven.neoforged.net, so Gradle/NeoGradle is not usable here.
 # Instead we compile with javac against:
@@ -26,8 +26,29 @@ $javac = Join-Path $javaHome 'bin\javac.exe'
 $jarTool = Join-Path $javaHome 'bin\jar.exe'
 $javap = Join-Path $javaHome 'bin\javap.exe'
 
-# De-obfuscated (official mappings) Minecraft + NeoForge merged jar produced by NeoGradle.
-$deobf = 'C:\Users\PC\.gradle\caches\neoformruntime\intermediate_results\binaryWithNeoForge_d6fda8c10c8f483212138b528a48afa7326d53f3_output.jar'
+# De-obfuscated (official mappings) Minecraft + NeoForge jar produced by NeoGradle.
+# The exact file name changes whenever the NeoForm cache is rebuilt or pruned, so pick
+# the newest usable one: the merged "binaryWithNeoForge" jar first, then the
+# "compiledWithNeoForge" output, and finally any 20+ MB neoformruntime intermediate.
+$neoformRoot = Join-Path $env:USERPROFILE '.gradle\caches\neoformruntime'
+$deobf = $null
+if (Test-Path -LiteralPath $neoformRoot) {
+    $candidates = Get-ChildItem $neoformRoot -Recurse -Filter '*.jar' -ErrorAction SilentlyContinue |
+        Where-Object {
+            $_.Length -gt 15MB -and
+            ($_.Name -like 'binaryWithNeoForge*' -or $_.Name -like 'compiledWithNeoForge*' -or
+             $_.Name -like 'sourcesAndCompiledWithNeoForge*' -or $_.Name -like 'recompile*')
+        } |
+        Sort-Object @{ Expression = { if ($_.Name -like 'binaryWithNeoForge*') { 0 }
+                                       elseif ($_.Name -like 'compiledWithNeoForge*') { 1 }
+                                       elseif ($_.Name -like 'sourcesAndCompiledWithNeoForge*') { 2 }
+                                       else { 3 } } }, @{ Expression = 'Length'; Descending = $true }
+    if ($candidates) { $deobf = $candidates[0].FullName }
+}
+if (-not $deobf) {
+    throw "No de-obfuscated Minecraft+NeoForge jar found under $neoformRoot.`nRun a Gradle/NeoGradle build once (or point `$deobf at your own jar)."
+}
+Write-Host "    deobf jar: $deobf"
 $libs = 'E:\PCL2\.minecraft\libraries'
 
 $modsDir = Join-Path $Instance 'mods'
@@ -98,7 +119,7 @@ Copy-Item -Path (Join-Path $resRoot '*') -Destination (Join-Path $Stage 'classes
 
 $buildDir = Join-Path $repo 'build'
 New-Item -ItemType Directory -Force -Path $buildDir | Out-Null
-$outJar = Join-Path $buildDir 'mmcr_emi_compat-1.2.0.jar'
+$outJar = Join-Path $buildDir 'mmcr_emi_compat-1.3.0.jar'
 if (Test-Path $outJar) { Remove-Item -Force $outJar }
 & $jarTool --create --file $outJar -C (Join-Path $Stage 'classes') .
 if ($LASTEXITCODE -ne 0) { throw "jar packaging failed (exit $LASTEXITCODE)" }
@@ -169,6 +190,17 @@ foreach ($m in @('mouseClicked', 'mouseReleased', 'mouseDragged', 'mouseScrolled
     if ($recipeScreen -notmatch ($m + '\(double')) { throw ("RecipeScreen#" + $m + " not found") }
 }
 Write-Host '    injection point OK: RecipeScreen mouse click/release/drag/scroll (input bridge)'
+
+# MMCR 0.2.4 structure-page pager: slot builder ctor + setRecipe redirect target.
+$slotBuilder = (& $javap -s -p -cp $emiJar.FullName dev.emi.emi.jemi.impl.JemiRecipeSlotBuilder) -join "`n"
+if ($slotBuilder -notmatch 'JemiRecipeSlotBuilder\(mezz\.jei\.api\.recipe\.RecipeIngredientRole, int, int\)') {
+    throw 'JemiRecipeSlotBuilder(role,int,int) not found'
+}
+$jemiRecipe = (& $javap -c -p -cp $emiJar.FullName dev.emi.emi.jemi.JemiRecipe) -join "`n"
+if ($jemiRecipe -notmatch 'IRecipeCategory\.setRecipe') {
+    throw 'JemiRecipe#addWidgets has no IRecipeCategory.setRecipe call'
+}
+Write-Host '    injection point OK: JemiRecipeSlotBuilder ctor + setRecipe (structure material pager)'
 
 $size = [Math]::Round((Get-Item $outJar).Length / 1KB, 1)
 Write-Host ''

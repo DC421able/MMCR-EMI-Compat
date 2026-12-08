@@ -43,7 +43,15 @@ public final class MmcrEmiInputBridge {
         if (!handler.getClass().getName().startsWith(MMCR_PACKAGE)) {
             return;
         }
+        if (HANDLERS.contains(handler)) {
+            return;
+        }
         HANDLERS.add(handler);
+    }
+
+    /** 供分页控件使用：当前页的 input handler 快照。 */
+    public static List<IJeiInputHandler> handlers() {
+        return new ArrayList<>(HANDLERS);
     }
 
     public static boolean clicked(double mouseX, double mouseY, int button) {

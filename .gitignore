@@ -39,3 +39,10 @@ gradle-app.setting
 .vscode/
 Thumbs.db
 desktop.ini
+
+# decompiled upstream sources pulled in during debugging (keep only the curated files)
+_analysis/mmcr024/
+_analysis/jemir2/
+_analysis/jemiw/
+_analysis/emisw/
+_analysis/recref/
