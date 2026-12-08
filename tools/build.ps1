@@ -1,4 +1,4 @@
-﻿# Offline build script for the MMCR x EMI compatibility patch.
+# Offline build script for the MMCR x EMI compatibility patch.
 #
 # This machine cannot reach maven.neoforged.net, so Gradle/NeoGradle is not usable here.
 # Instead we compile with javac against:
@@ -148,6 +148,18 @@ if (-not (Select-String -Path $iconToml -Pattern 'logoFile="mmcr-emi-wordmark.pn
     throw 'neoforge.mods.toml is missing logoFile="mmcr-emi-wordmark.png"'
 }
 Write-Host '    mod icon OK (logoFile -> mmcr-emi-wordmark.png)'
+
+# Guard: a UTF-8 BOM makes NeoForge reject the jar ("not a valid mod file").
+foreach ($res in @('META-INF\neoforge.mods.toml', 'mmcremi.mixins.json')) {
+    $resPath = Join-Path (Join-Path $Stage 'classes') $res
+    if (Test-Path -LiteralPath $resPath) {
+        $rb = [System.IO.File]::ReadAllBytes($resPath)
+        if ($rb.Length -ge 3 -and $rb[0] -eq 0xEF -and $rb[1] -eq 0xBB -and $rb[2] -eq 0xBF) {
+            throw "UTF-8 BOM in $res - NeoForge will reject the jar. Save it without a BOM."
+        }
+    }
+}
+Write-Host '    no BOM in resources OK'
 Write-Host '    jar layout OK'
 
 # Static check of the two injection points: createRecipeExtras must contain an
