@@ -1,41 +1,81 @@
 package mmcremi.mixin;
 
+import cn.howxu.mmcr.client.preview.StructureMaterialSummary;
 import cn.howxu.mmcr.compat.jei.MachineStructureCategory;
 import cn.howxu.mmcr.compat.jei.MachineStructureDisplay;
+import dev.emi.emi.jemi.impl.extras.JemiRecipeExtrasBuilder;
+import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import mezz.jei.api.gui.ingredient.IRecipeSlotDrawable;
 import mezz.jei.api.gui.ingredient.IRecipeSlotDrawablesView;
 import mezz.jei.api.gui.widgets.IRecipeExtrasBuilder;
 import mezz.jei.api.recipe.IFocusGroup;
 import mezz.jei.api.recipe.RecipeIngredientRole;
 import mmcremi.MmcrEmiCompat;
-import mmcremi.emi.StructurePagerWidget;
+import mmcremi.emi.JeiSlotViewFactory;
+import net.minecraft.world.item.ItemStack;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * MMCR 多方块结构页在 EMI 下的适配。
+ * 让 MMCR 结构页在 EMI 下**完全按 JEI 的样子**渲染。
  *
- * <p>MMCR 0.2.4 的 {@code createRecipeExtras}：
- * <pre>
- * preview = new JeiStructurePreviewWidget(panel, vp.left, vp.top, vp.w, vp.h, im);
- * builder.addWidget(preview);                 // 3D 预览 —— EMI 下行得通
- * builder.addInputHandler(preview);           // 旋转/缩放 —— 由我们的 input bridge 转发
- * IRecipeSlotDrawablesView slots = builder.getRecipeSlots();   // ← EMI: null
- * StructureStageSlots stageSlots = new StructureStageSlots(...); // ← 需要 slots
- * StructureMaterialWidget materials = ...;
- * builder.addSlottedWidget(materials, slots.getSlots(RENDER_ONLY)); // ← NPE
- * </pre>
+ * <h2>问题</h2>
+ * JEMI 用 {@code new JemiRecipeExtrasBuilder(null)} 构造 extras，所以
+ * {@code getRecipeSlots()} 为 null。MMCR 0.2.x 的
+ * {@code createRecipeExtras} 从这里取材料槽交给
+ * {@code StructureMaterialWidget}——由它负责**摆放 9 格一行 + 翻页按钮 + 页码**。
+ * 拿不到槽位，这个 widget 就整个建不起来：材料全挤在 (0,0)、没有翻页。
  *
- * <p>注入点在 {@code getRecipeSlots()} 之前：预览与其输入处理器此时已添加，取消即可
- * 避免 NPE；随后由本方法补上一个 EMI 侧的 {@link StructurePagerWidget}
- * （材料已由 {@code JemiSlotPositionMixin} 摆好，这里只负责分页按钮与页码）。
+ * <h2>做法</h2>
+ * 不自己画控件，而是用 <b>JEI 自己的 {@code IGuiHelper}</b> 造一份真实槽位视图，
+ * 塞进 {@code JemiRecipeExtrasBuilder.slots}（public 可写字段）。
+ * 于是 MMCR 的原生代码路径完整跑起来：
+ * 材料条位置、每行 9 格、▲/▼ 按钮贴图、{@code 1/N} 页码，全部与 JEI 下一致。
+ *
+ * <p>替换失败（JEI runtime 未就绪等）时保留 null，由随后的判空注入兜底。
  */
 @Mixin(value = MachineStructureCategory.class, remap = false)
 public abstract class MachineStructureCategoryMixin {
 
+    private static final String EXTRAS_DESC =
+            "Lmezz/jei/api/gui/widgets/IRecipeExtrasBuilder;Lcn/howxu/mmcr/compat/jei/MachineStructureDisplay;Lmezz/jei/api/recipe/IFocusGroup;";
+
+    /** ① 先给 builder 装上真实槽位视图，让 MMCR 走原生路径。 */
+    @Inject(method = "createRecipeExtras(" + EXTRAS_DESC + ")V", at = @At("HEAD"),
+            require = 0, remap = false)
+    private void mmcremi$provideRealSlots(IRecipeExtrasBuilder builder,
+                                          MachineStructureDisplay display,
+                                          IFocusGroup focuses,
+                                          CallbackInfo ci) {
+        if (!(builder instanceof JemiRecipeExtrasBuilder jemi) || jemi.slots != null) {
+            return;
+        }
+        try {
+            List<ItemStack> stacks = materialStacks(display);
+            if (stacks.isEmpty()) {
+                return;
+            }
+            List<IRecipeSlotDrawable> slots = JeiSlotViewFactory.renderOnlySlots(stacks, 1);
+            if (slots.isEmpty()) {
+                MmcrEmiCompat.LOGGER.debug("[mmcr_emi_compat] JEI guiHelper not ready; keeping null slot view");
+                return;
+            }
+            jemi.slots = JeiSlotViewFactory.view(slots);
+            MmcrEmiCompat.LOGGER.debug(
+                    "[mmcr_emi_compat] supplied {} real JEI slots to the MMCR structure page", slots.size());
+        } catch (Throwable t) {
+            MmcrEmiCompat.LOGGER.debug("[mmcr_emi_compat] failed to build JEI slot view", t);
+        }
+    }
+
+    /** ② 兜底：万一槽位仍然不可用，取消 MMCR 那段会 NPE 的逻辑（预览已添加）。 */
     @Inject(
-            method = "createRecipeExtras(Lmezz/jei/api/gui/widgets/IRecipeExtrasBuilder;Lcn/howxu/mmcr/compat/jei/MachineStructureDisplay;Lmezz/jei/api/recipe/IFocusGroup;)V",
+            method = "createRecipeExtras(" + EXTRAS_DESC + ")V",
             at = @At(
                     value = "INVOKE",
                     target = "Lmezz/jei/api/gui/widgets/IRecipeExtrasBuilder;getRecipeSlots()Lmezz/jei/api/gui/ingredient/IRecipeSlotDrawablesView;",
@@ -45,18 +85,54 @@ public abstract class MachineStructureCategoryMixin {
             require = 0,
             remap = false
     )
-    private void mmcremi$guardMaterialWidget(IRecipeExtrasBuilder builder,
-                                             MachineStructureDisplay display,
-                                             IFocusGroup focuses,
-                                             CallbackInfo ci) {
+    private void mmcremi$guardWhenSlotsStillMissing(IRecipeExtrasBuilder builder,
+                                                    MachineStructureDisplay display,
+                                                    IFocusGroup focuses,
+                                                    CallbackInfo ci) {
         IRecipeSlotDrawablesView slots = builder.getRecipeSlots();
-        // EMI/JEMI 给的是 null（我们自己的 JemiRecipeSlotDrawablesView 是空列表）。
-        // 两种情况都不能让 MMCR 继续：它要 9 个可绘制槽位，否则 NPE 或
-        // IllegalArgumentException("nine material slots required")。
-        if (slots == null || slots.getSlots(RecipeIngredientRole.RENDER_ONLY).size() != 9) {
+        if (slots == null || slots.getSlots(RecipeIngredientRole.RENDER_ONLY).size() < 9) {
             MmcrEmiCompat.noteStructureExtrasSkipped();
-            StructurePagerWidget.attach(builder, display);
             ci.cancel();
         }
+    }
+
+    /** 该机器所有结构阶段的材料，顺序与 MMCR 的 setRecipe 一致。 */
+    private static List<ItemStack> materialStacks(MachineStructureDisplay display) {
+        List<ItemStack> out = new ArrayList<>();
+        try {
+            for (StructureMaterialSummary summary : stageSummaries(display)) {
+                for (StructureMaterialSummary.Entry entry : summary.entries()) {
+                    out.add(entry.stack());
+                }
+            }
+        } catch (Throwable t) {
+            MmcrEmiCompat.LOGGER.debug("[mmcr_emi_compat] failed to enumerate structure materials", t);
+        }
+        return out;
+    }
+
+    /** {@code materialsByStage()} 是包私有；拿不到时退回单阶段 {@code materials()}。 */
+    @SuppressWarnings("unchecked")
+    private static List<StructureMaterialSummary> stageSummaries(MachineStructureDisplay display) {
+        try {
+            Method m = MachineStructureDisplay.class.getDeclaredMethod("materialsByStage");
+            m.setAccessible(true);
+            Object map = m.invoke(display);
+            if (map instanceof Map<?, ?> mm) {
+                List<StructureMaterialSummary> list = new ArrayList<>();
+                for (Object v : mm.values()) {
+                    if (v instanceof StructureMaterialSummary s) {
+                        list.add(s);
+                    }
+                }
+                if (!list.isEmpty()) {
+                    return list;
+                }
+            }
+        } catch (Throwable ignored) {
+            // 老版本没有多阶段
+        }
+        StructureMaterialSummary single = display.materials();
+        return single == null ? List.of() : List.of(single);
     }
 }

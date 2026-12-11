@@ -119,7 +119,7 @@ Copy-Item -Path (Join-Path $resRoot '*') -Destination (Join-Path $Stage 'classes
 
 $buildDir = Join-Path $repo 'build'
 New-Item -ItemType Directory -Force -Path $buildDir | Out-Null
-$outJar = Join-Path $buildDir 'mmcr_emi_compat-1.3.0.jar'
+$outJar = Join-Path $buildDir 'mmcr_emi_compat-1.4.0.jar'
 if (Test-Path $outJar) { Remove-Item -Force $outJar }
 & $jarTool --create --file $outJar -C (Join-Path $Stage 'classes') .
 if ($LASTEXITCODE -ne 0) { throw "jar packaging failed (exit $LASTEXITCODE)" }
@@ -203,16 +203,12 @@ foreach ($m in @('mouseClicked', 'mouseReleased', 'mouseDragged', 'mouseScrolled
 }
 Write-Host '    injection point OK: RecipeScreen mouse click/release/drag/scroll (input bridge)'
 
-# MMCR 0.2.4 structure-page pager: slot builder ctor + setRecipe redirect target.
-$slotBuilder = (& $javap -s -p -cp $emiJar.FullName dev.emi.emi.jemi.impl.JemiRecipeSlotBuilder) -join "`n"
-if ($slotBuilder -notmatch 'JemiRecipeSlotBuilder\(mezz\.jei\.api\.recipe\.RecipeIngredientRole, int, int\)') {
-    throw 'JemiRecipeSlotBuilder(role,int,int) not found'
+# JEMI extras builder exposes a writable 'slots' field we can fill with real JEI slots.
+$extras = (& $javap -p -cp $emiJar.FullName dev.emi.emi.jemi.impl.extras.JemiRecipeExtrasBuilder) -join "`n"
+if ($extras -notmatch 'IRecipeSlotDrawablesView slots;') {
+    throw 'JemiRecipeExtrasBuilder.slots field not found'
 }
-$jemiRecipe = (& $javap -c -p -cp $emiJar.FullName dev.emi.emi.jemi.JemiRecipe) -join "`n"
-if ($jemiRecipe -notmatch 'IRecipeCategory\.setRecipe') {
-    throw 'JemiRecipe#addWidgets has no IRecipeCategory.setRecipe call'
-}
-Write-Host '    injection point OK: JemiRecipeSlotBuilder ctor + setRecipe (structure material pager)'
+Write-Host '    injection point OK: JemiRecipeExtrasBuilder.slots (real JEI slot view)'
 
 $size = [Math]::Round((Get-Item $outJar).Length / 1KB, 1)
 Write-Host ''

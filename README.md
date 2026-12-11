@@ -60,18 +60,29 @@ Six narrowly-scoped mixins — **under real JEI nothing changes**:
 | `JemiRecipeMixin` | EMI `JemiRecipe.addWidgets` | Resets the input-handler collector per recipe page and records the page origin |
 | `JemiRecipeExtrasBuilderMixin` | EMI `JemiRecipeExtrasBuilder` | ① places extras at their declared `getScreenRectangle()` position/size with widget-local mouse coordinates; ② captures MMCR's input handlers (JEMI drops them) |
 | `RecipeScreenMixin` | EMI `RecipeScreen` | Forwards click / release / drag / scroll to the captured handlers (page coords → widget-local coords), consuming only events that land inside the preview |
-| `JemiSetRecipeWindowMixin` | EMI `JemiRecipe.addWidgets` | Marks the window where an MMCR structure page is collecting its slots |
-| `JemiSlotPositionMixin` | EMI `JemiRecipeSlotBuilder` ctor | Lays MMCR's coordinate-less material slots out in **one row of 9** on the material strip and hides the rest; `StructurePagerWidget` adds ▲/▼ paging and a `page/total` label |
 
-### MMCR 0.2.4 structure page
+### Structure page: rendered exactly like JEI
 
-MMCR 0.2.4 rewrote the multiblock page: `setRecipe` creates every material slot with
-`builder.addSlot(RENDER_ONLY)` — **no coordinates** — and the positions are applied later by
-`StructureMaterialWidget` inside `createRecipeExtras`. Because EMI's JEMI hands that method a
-`null` slot view, the positioning code never ran and every material stacked at (0,0)
-("all required blocks crammed into the top-left corner"). This mod now places those slots itself:
-one row of 9 at 17 px pitch on the material strip, ▲/▼ buttons to page through them, and the strip
-is inset **3 px on both sides** (MMCR used 3 left / 4 right, which is why the right edge looked short).
+MMCR 0.2.x creates its material slots with `builder.addSlot(RENDER_ONLY)` — **no coordinates** —
+and hands them to `StructureMaterialWidget`, which owns the strip layout, the ▲/▼ page buttons and
+the `page/total` label. EMI's JEMI passes a `null` slot view, so that widget never got built and
+every material stacked at (0,0) with no paging.
+
+Instead of re-implementing that UI, `MachineStructureCategoryMixin` **fills
+`JemiRecipeExtrasBuilder.slots` with a genuine JEI slot view**: every material becomes a real
+`IRecipeSlotDrawable` created by JEI's own `IGuiHelper` (background, tooltip and count overlay
+included), fetched through `JemiPlugin.runtime.getJeiHelpers()`. MMCR's original code then runs
+unchanged, so the strip sits at the same coordinates, shows 9 slots per row and uses MMCR's own
+paging buttons — pixel-identical to JEI. If the JEI runtime is not ready the view stays `null` and a
+second injection cancels only the crashing tail of `createRecipeExtras`, leaving the 3D preview
+working.
+
+### Why not fix it in the material widget
+
+An earlier build (1.3.0) laid the slots out itself and drew its own ▲/▼ buttons. That worked, but
+the strip inset, button art and page label inevitably drifted from MMCR's own implementation.
+Supplying real JEI slots is strictly better: MMCR renders its own UI, so anything the MMCR author
+changes (button textures, page label, multi-stage handoff) shows up automatically.
 
 Every new injection uses `require = 0`: if MMCR or EMI refactors the targeted bytecode, the patch
 fails **soft** (silently inactive) instead of breaking game startup.
