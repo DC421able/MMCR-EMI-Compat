@@ -55,6 +55,9 @@ public abstract class MachineStructureCategoryMixin {
         if (!(builder instanceof JemiRecipeExtrasBuilder jemi) || jemi.slots != null) {
             return;
         }
+        // JEI 下这一页的底色由 JEI 自己绘制（MMCR 没重写 getBackground）；
+        // EMI 的 JEMI 只画 getBackground()，所以这里补一张同样的底。
+        mmcremi$addJeiBackground(builder, display);
         try {
             List<ItemStack> stacks = materialStacks(display);
             if (stacks.isEmpty()) {
@@ -106,6 +109,22 @@ public abstract class MachineStructureCategoryMixin {
                     available, needed);
             MmcrEmiCompat.noteStructureExtrasSkipped();
             ci.cancel();
+        }
+    }
+
+    /** 在 extras 最前面挂上 JEI 同款背景（先加 = 先绘制 = 在最底层）。 */
+    private void mmcremi$addJeiBackground(IRecipeExtrasBuilder builder, MachineStructureDisplay display) {
+        try {
+            int w = 168;
+            int h = 150;
+            if (this instanceof mezz.jei.api.recipe.category.IRecipeCategory<?> category) {
+                w = category.getWidth();
+                h = category.getHeight();
+            }
+            builder.addWidget(new mmcremi.emi.JeiBackgroundWidget(w, h));
+            MmcrEmiCompat.LOGGER.debug("[mmcr_emi_compat] JEI-style background added ({}x{})", w, h);
+        } catch (Throwable t) {
+            MmcrEmiCompat.LOGGER.debug("[mmcr_emi_compat] failed to add JEI background", t);
         }
     }
 
