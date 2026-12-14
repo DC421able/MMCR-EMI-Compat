@@ -9,7 +9,9 @@
     "JemiPluginMixin",
     "JemiRecipeMixin",
     "JemiRecipeExtrasBuilderMixin",
-    "RecipeScreenMixin"
+    "RecipeScreenMixin",
+    "JemiSetRecipeWindowMixin",
+    "StructureSlotHiderMixin"
   ],
   "mixins": [],
   "injectors": {

@@ -42,9 +42,31 @@ public final class MmcrEmiCompat {
     private static final AtomicBoolean RECIPE_NOTICE = new AtomicBoolean();
     private static final Set<String> RESCUED_CATEGORIES = ConcurrentHashMap.newKeySet();
 
+    /** MMCR 结构页类别实现类（只有它会走特殊处理）。 */
+    public static final String STRUCTURE_CATEGORY_CLASS =
+            "cn.howxu.mmcr.compat.jei.MachineStructureCategory";
+
+    /** 当前是否正处在 MMCR 结构页的 {@code setRecipe} 收集窗口内。 */
+    private static final ThreadLocal<Boolean> STRUCTURE_COLLECT = ThreadLocal.withInitial(() -> Boolean.FALSE);
+
     public MmcrEmiCompat(IEventBus modBus) {
         LOGGER.info("[mmcr_emi_compat] MMCR × EMI compat loaded "
-                + "(JEI recipe-slot null guard + JEMI category rescue + EMI input bridge)");
+                + "(JEI slot view + JEMI category rescue + EMI input bridge)");
+    }
+
+    /** 进入 / 离开 MMCR 结构页的 setRecipe 收集窗口。 */
+    public static void enterStructureCollect(boolean inside) {
+        STRUCTURE_COLLECT.set(inside);
+    }
+
+    /** hider 用：当前是否正在为 MMCR 结构页收集槽位。 */
+    public static boolean insideStructureExtras() {
+        return Boolean.TRUE.equals(STRUCTURE_COLLECT.get());
+    }
+
+    /** 该类别是否是 MMCR 结构页。 */
+    public static boolean isStructureCategory(Object category) {
+        return category != null && STRUCTURE_CATEGORY_CLASS.equals(category.getClass().getName());
     }
 
     /**

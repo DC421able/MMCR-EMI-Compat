@@ -119,7 +119,7 @@ Copy-Item -Path (Join-Path $resRoot '*') -Destination (Join-Path $Stage 'classes
 
 $buildDir = Join-Path $repo 'build'
 New-Item -ItemType Directory -Force -Path $buildDir | Out-Null
-$outJar = Join-Path $buildDir 'mmcr_emi_compat-1.4.1.jar'
+$outJar = Join-Path $buildDir 'mmcr_emi_compat-1.5.0.jar'
 if (Test-Path $outJar) { Remove-Item -Force $outJar }
 & $jarTool --create --file $outJar -C (Join-Path $Stage 'classes') .
 if ($LASTEXITCODE -ne 0) { throw "jar packaging failed (exit $LASTEXITCODE)" }
