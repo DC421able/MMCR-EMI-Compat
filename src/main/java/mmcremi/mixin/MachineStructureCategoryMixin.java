@@ -90,7 +90,20 @@ public abstract class MachineStructureCategoryMixin {
                                                     IFocusGroup focuses,
                                                     CallbackInfo ci) {
         IRecipeSlotDrawablesView slots = builder.getRecipeSlots();
-        if (slots == null || slots.getSlots(RecipeIngredientRole.RENDER_ONLY).size() < 9) {
+        // 视图存在、且能为 MMCR 提供足够材料槽就放行。
+        // MMCR 0.2.x 的 StructureMaterialWidget 接受任意数量（按 9 个一页翻），
+        // 所以这里只要求“不少于本机器的材料数”，不能写死 9。
+        if (slots == null) {
+            MmcrEmiCompat.noteStructureExtrasSkipped();
+            ci.cancel();
+            return;
+        }
+        int available = slots.getSlots(RecipeIngredientRole.RENDER_ONLY).size();
+        int needed = materialStacks(display).size();
+        if (available < needed) {
+            MmcrEmiCompat.LOGGER.debug(
+                    "[mmcr_emi_compat] slot view too small ({} < {}); skipping MMCR material widget",
+                    available, needed);
             MmcrEmiCompat.noteStructureExtrasSkipped();
             ci.cancel();
         }
